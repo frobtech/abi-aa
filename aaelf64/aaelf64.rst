@@ -1024,6 +1024,10 @@ The following nomenclature is used in the descriptions of relocation operations:
 
 - ``DLS_BASE`` resolves to the run-time base address of the relocating object's Dynamically Linked Storage (``PT_DLS``) allocation (denoted ``dls_bias`` in the generic ELF ABI [SCO-ELF_]).
 
+- ``S_got`` is the effective GOT target symbol for a Dynamically Linked Storage relaxation group (``target`` when unrelaxed, or a shared DLS anchor ``anchor_k`` when relaxed; see `DLS relaxation`_).
+
+- ``Delta_DLS`` is the byte offset ``off(target) - off(anchor_k)`` from the selected DLS anchor to ``target`` when a Dynamically Linked Storage relaxation group is relaxed to a shared anchor, or ``0`` when unrelaxed (see `DLS relaxation`_).
+
 - ``Indirect(expr)`` represents the result of calling ``expr`` as a function. The result is the return value from the function that is returned in ``r0``. The arguments passed to the function are defined by the platform ABI.
 
 - ``[msb:lsb]`` is a bit-mask operation representing the selection of bits in a value. The bits selected range from lsb up to msb inclusive. For example, ‘bits [3:0]’ represents the bits under the mask 0x0000000F. When range checking is applied to a value, it is applied before the masking operation is performed.
@@ -1452,6 +1456,14 @@ Linkers may optionally optimize instructions affected by relocation. Relocation 
     instruction, the instructions are consecutive, relocate the same symbol
     and use the same source and destination registers.
 
+  - Dynamically Linked Storage GOT relaxation
+
+    Instruction sequences annotated with ``R_AARCH64_DLS_GOT_LO12`` or
+    ``R_AARCH64_GOT_LD_PREL19`` together with ``R_AARCH64_DLS_LDST12`` and
+    ``R_AARCH64_DLS_ADD12`` may be optimized into shared DLS GOT anchor
+    accesses or zero-GOT PC-relative sequences; see
+    `Relocations for Dynamically Linked Storage relaxation`_.
+
 Proxy-generating relocations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -1876,6 +1888,205 @@ The ``R_AARCH64_FUNCINIT64`` referenced symbol must be a function that
 does not have a type of ``STT_GNU_IFUNC``. The referenced symbol must
 be non-preemptible and have an address that is known at static link
 time.
+
+Relocations for Dynamically Linked Storage relaxation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The following static relocations link dependent memory and address-generation
+instructions back to their originating GOT load sequence so a static linker can
+share a single DLS GOT anchor slot across multiple ``SHF_DLS`` objects within
+the same link unit, or fold non-DLS local references into zero-GOT PC-relative
+addressing.
+
+.. class:: aaelf64-got-relative-relocations
+
+.. table:: Dynamically Linked Storage Relaxation Relocations
+
+  +------------+-----------------------------+-------------------+------------------------------------------------------------------------------+
+  | ELF64 Code | Name                        | Operation         | Comment                                                                      |
+  +============+=============================+===================+==============================================================================+
+  | 318        | R\_AARCH64\_DLS\_GOT\_LO12  | G(GDAT(S\_got))   | Set an unsigned-immediate 64-bit ``LDR`` offset field to bits [11:3] of X.   |
+  |            |                             |                   | No overflow check; check X&7 = 0 (see `DLS relaxation`_).                    |
+  +------------+-----------------------------+-------------------+------------------------------------------------------------------------------+
+  | 319        | R\_AARCH64\_DLS\_LDST12     | Delta\_DLS + A    | Set an unsigned-immediate load/store (1, 2, 4, 8, or 16-byte) offset field   |
+  |            |                             |                   | to X >> scale; check 0 <= X < (4096 << scale) and (X & ((1 << scale)-1)) = 0 |
+  |            |                             |                   | (see `DLS relaxation`_).                                                     |
+  +------------+-----------------------------+-------------------+------------------------------------------------------------------------------+
+  | 320        | R\_AARCH64\_DLS\_ADD12      | Delta\_DLS + A    | Set an unshifted ``ADD`` (immediate) field to bits [11:0] of X; check        |
+  |            |                             |                   | 0 <= X < 4096 (see `DLS relaxation`_).                                       |
+  +------------+-----------------------------+-------------------+------------------------------------------------------------------------------+
+
+.. _DLS relaxation:
+
+**Note: DLS relaxation**
+
+Relocations ``R_AARCH64_DLS_GOT_LO12`` (318, ``0x13e``),
+``R_AARCH64_DLS_LDST12`` (319, ``0x13f``), and ``R_AARCH64_DLS_ADD12``
+(320, ``0x140``) form a relaxation group rooted at either an ``ADRP`` + ``LDR``
+GOT load sequence (``R_AARCH64_ADR_GOT_PAGE`` paired with one or more
+``R_AARCH64_DLS_GOT_LO12`` loads) or an ``LDR`` (literal) instruction loading
+a 64-bit ``Xt`` (``Xt`` not ``XZR``) carrying ``R_AARCH64_GOT_LD_PREL19`` with
+zero addend (``LDR Xt, :got:target``) for a target symbol ``target``:
+
+- ``R_AARCH64_DLS_GOT_LO12`` (assembly modifier ``#:dls_got_lo12:page_label``)
+  relocates an ``LDR`` (immediate, unsigned offset) instruction with a 64-bit
+  ``Xt`` (``Xt`` not ``XZR``). Its addend must be ``0``, and it must reference
+  a local (``STB_LOCAL``) marker symbol ``page_label`` defined in the same
+  section at an ``ADRP Xd, :got:target`` instruction carrying
+  ``R_AARCH64_ADR_GOT_PAGE`` with ``Xd`` not ``XZR`` and ``Xn == Xd``.
+
+- ``R_AARCH64_DLS_LDST12`` (assembly modifier ``#:dls_lo12:load_label+A``)
+  relocates a load/store register (unsigned immediate) instruction (excluding
+  unallocated encodings) whose access scale shift ``scale`` in
+  ``{0, 1, 2, 3, 4}`` corresponds to 1, 2, 4, 8, or 16-byte accesses
+  (``scale = 4`` for 128-bit SIMD ``size = 00, V = 1, opc[1] = 1``, otherwise
+  ``scale = size``). It must reference a local (``STB_LOCAL``) marker symbol
+  ``load_label`` defined in the same section at either an ``LDR`` (immediate,
+  unsigned offset) instruction carrying ``R_AARCH64_DLS_GOT_LO12`` or an
+  ``LDR`` (literal) instruction loading a 64-bit ``Xt`` (``Xt`` not ``XZR``)
+  carrying ``R_AARCH64_GOT_LD_PREL19``, with base register ``Rn`` matching
+  ``Xt`` of that GOT load (``Rn == Xt``). The addend ``A`` is the signed
+  32-bit byte offset relative to ``target`` (``-2``\ :sup:`31` ``<= A < 2``\ :sup:`31`).
+
+- ``R_AARCH64_DLS_ADD12`` (assembly modifier ``#:dls_lo12:load_label+A``)
+  relocates an ``ADD`` (immediate) instruction with unshifted immediate
+  (``sh = 0``). It has the same ``load_label``, base register ``Rn == Xt``,
+  and addend ``A`` requirements as ``R_AARCH64_DLS_LDST12``.
+
+Assemblers and relocatable linkers (``ld -r``) must preserve local marker
+symbols referenced by these relocations in the symbol table rather than
+converting them to ``STT_SECTION`` references, because dependent relocations
+carry the byte offset ``A`` in ``r_addend`` rather than a section offset. For
+the same reason, these relocations must use ``RELA`` format so ``A`` is
+represented unambiguously without sign-extending the unsigned instruction
+immediate field.
+
+A producer may mark a GOT load as a relaxation root (by referencing it
+from ``R_AARCH64_DLS_LDST12`` or ``R_AARCH64_DLS_ADD12``) only if every
+instruction that reads the GOT load's destination register ``Xt``
+carries one of those relocations referencing the same marker and reads
+``Xt`` only as its base register ``Rn`` (for example, not as the stored
+value ``Rt`` of a store), and ``Xt`` is not live after the last such
+instruction. Likewise, the ``ADRP`` destination register at
+``page_label`` must be read only by GOT loads carrying
+``R_AARCH64_DLS_GOT_LO12`` that reference ``page_label``. Static linkers
+rely on, but cannot check, these conditions.
+
+*Unrelaxed semantics*: When relaxation is not performed (or the group is
+ineligible), ``S_got`` is ``target``, ``Delta_DLS`` is ``0``, the root GOT
+relocation(s) (``R_AARCH64_ADR_GOT_PAGE`` and ``R_AARCH64_DLS_GOT_LO12``, or
+``R_AARCH64_GOT_LD_PREL19``) resolve against ``G(GDAT(target))``, and each
+dependent ``R_AARCH64_DLS_LDST12`` or ``R_AARCH64_DLS_ADD12`` resolves with
+``X = A``.
+
+*Relaxation eligibility*: A group is eligible for relaxation when ``target``
+is defined and non-preemptible, is not of type ``STT_GNU_IFUNC`` or
+``STT_TLS``, does not have section index ``SHN_ABS``, and does not use a
+memory-tagged or signed (``AUTH``) GOT entry, the root GOT relocation addend
+(on ``R_AARCH64_ADR_GOT_PAGE`` or ``R_AARCH64_GOT_LD_PREL19``) is ``0``,
+every GOT load in the group has at least one dependent use, and for groups
+rooted at ``R_AARCH64_ADR_GOT_PAGE``, no unmarked
+``R_AARCH64_LD64_GOT_LO12_NC`` relocation referencing ``target`` appears in
+the same section (where it could share the ``ADRP`` root). If relaxation
+eliminates all remaining GOT-generating references to ``target`` across the
+link unit, the static linker may omit ``target``'s individual GOT slot and
+its dynamic relocation. Two relaxation modes are defined:
+
+- *Shared DLS GOT anchor* (``SHF_DLS`` targets with ``PT_DLS``): The static
+  linker may redirect ``R_AARCH64_ADR_GOT_PAGE`` and ``R_AARCH64_DLS_GOT_LO12``,
+  or ``R_AARCH64_GOT_LD_PREL19`` (when ``X = G(anchor_k) - P`` satisfies
+  ``-2``\ :sup:`20` ``<= X < 2``\ :sup:`20` and ``X&3 = 0``), to a shared
+  module-local GOT slot ``G(anchor_k)`` relocated via
+  ``R_AARCH64_DLS_RELATIVE`` (or ``DT_DLS_RELR``) to ``DLS_BASE + off(anchor_k)``,
+  setting ``Delta_DLS = off(target) - off(anchor_k)`` for every dependent use
+  in the group, provided all dependent ``R_AARCH64_DLS_ADD12`` and
+  ``R_AARCH64_DLS_LDST12`` instructions satisfy their range and alignment
+  checks with ``X = Delta_DLS + A``. A dependent 64-bit ``ADD Xd, Xn, #0``
+  with ``Xd == Xn`` and ``X = 0`` may be replaced with ``NOP``.
+
+- *Non-DLS zero-GOT PC-relative folding* (local targets not placed in
+  ``PT_DLS``):
+
+  - For ``ADRP`` + ``LDR`` (``R_AARCH64_ADR_GOT_PAGE`` and
+    ``R_AARCH64_DLS_GOT_LO12``):
+
+    - *Primary (direct page folding)*: If all dependent uses of each GOT load
+      share a single 4 KiB ``Page(S + A)`` within ``ADRP`` range of that load
+      instruction and each ``(S + A) & 0xfff`` satisfies the dependent
+      instruction's range and alignment checks, the linker may rewrite the root
+      ``ADRP`` to ``NOP``, rewrite each ``LDR Xt, [Xn, ...]`` to
+      ``ADRP Xt, Page(S + A)``, and patch each dependent instruction with
+      ``(S + A) & 0xfff`` (shifted by ``scale`` for ``R_AARCH64_DLS_LDST12``;
+      folding ``ADD Xd, Xd, #0`` to ``NOP``).
+
+    - *Secondary (address materialization)*: Otherwise, if ``Page(S)`` is
+      within ``ADRP`` range of ``page_label`` and every dependent instruction
+      satisfies its range and alignment checks with ``X = A``, the linker may
+      rewrite the root ``ADRP`` to ``ADRP Xd, Page(S)`` and each
+      ``LDR Xt, [Xn, ...]`` to ``ADD Xt, Xd, #:lo12:S`` (or, when
+      ``-2``\ :sup:`20` ``<= S - P < 2``\ :sup:`20` at each ``load_label``,
+      rewrite the root ``ADRP`` to ``NOP`` and each ``LDR Xt, [Xn, ...]`` to
+      ``ADR Xt, S``), and resolve dependent instructions with ``X = A``
+      (folding ``ADD Xd, Xd, #0`` to ``NOP``).
+
+  - For literal ``LDR`` (``R_AARCH64_GOT_LD_PREL19``):
+
+    - *Direct ADR folding*: If ``-2``\ :sup:`20` ``<= S - P < 2``\ :sup:`20`
+      at ``load_label`` and every dependent instruction satisfies its range and
+      alignment checks with ``X = A``, the linker may rewrite
+      ``LDR Xt, :got:target`` directly to ``ADR Xt, S`` and resolve dependent
+      instructions with ``X = A`` (folding ``ADD Xd, Xd, #0`` to ``NOP``).
+
+    - *Direct page folding*: Otherwise, if all dependent uses share a single
+      4 KiB ``Page(S + A)`` within ``ADRP`` range of ``load_label`` and each
+      ``(S + A) & 0xfff`` satisfies the dependent instruction's range and
+      alignment checks, the linker may rewrite ``LDR Xt, :got:target`` to
+      ``ADRP Xt, Page(S + A)`` and patch each dependent instruction with
+      ``(S + A) & 0xfff`` (shifted by ``scale`` for ``R_AARCH64_DLS_LDST12``;
+      folding ``ADD Xd, Xd, #0`` to ``NOP``).
+
+  - If PC-relative range is exceeded, the linker falls back to unrelaxed GOT
+    resolution.
+
+Example sequences and relaxations:
+
+::
+
+  // ADRP + LDR (R_AARCH64_ADR_GOT_PAGE and R_AARCH64_DLS_GOT_LO12):
+  .Lpage0:
+    ADRP  x9, :got:target                   // R_AARCH64_ADR_GOT_PAGE (target)
+  .Lload0:
+    LDR   x9, [x9, #:dls_got_lo12:.Lpage0]  // R_AARCH64_DLS_GOT_LO12
+    LDR   w8, [x9, #:dls_lo12:.Lload0+4]    // R_AARCH64_DLS_LDST12
+    ADD   x8, x9, #:dls_lo12:.Lload0+24     // R_AARCH64_DLS_ADD12
+
+  // after DLS shared-anchor relaxation (Delta_DLS = off(target) - off(anchor_k)):
+    ADRP  x9, :got:anchor_k
+    LDR   x9, [x9, #:got_lo12:anchor_k]
+    LDR   w8, [x9, #(Delta_DLS + 4)]
+    ADD   x8, x9, #(Delta_DLS + 24)
+
+  // after non-DLS direct page folding (same 4 KiB page):
+    NOP
+    ADRP  x9, Page(target + 4)
+    LDR   w8, [x9, #:lo12:(target + 4)]
+    ADD   x8, x9, #:lo12:(target + 24)
+
+  // Literal LDR (R_AARCH64_GOT_LD_PREL19):
+  .Lload1:
+    LDR   x9, :got:target                   // R_AARCH64_GOT_LD_PREL19 (target)
+    LDR   w8, [x9, #:dls_lo12:.Lload1+4]    // R_AARCH64_DLS_LDST12
+    ADD   x8, x9, #:dls_lo12:.Lload1+24     // R_AARCH64_DLS_ADD12
+
+  // after DLS shared-anchor relaxation (Delta_DLS = off(target) - off(anchor_k)):
+    LDR   x9, :got:anchor_k
+    LDR   w8, [x9, #(Delta_DLS + 4)]
+    ADD   x8, x9, #(Delta_DLS + 24)
+
+  // after non-DLS ADR zero-GOT folding:
+    ADR   x9, target
+    LDR   w8, [x9, #4]
+    ADD   x8, x9, #24
 
 Dynamic relocations
 ^^^^^^^^^^^^^^^^^^^

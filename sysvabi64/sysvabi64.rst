@@ -572,6 +572,12 @@ syntax is of the form ``#:<operator>:<symbol name>``
   +-----------------------+-------------+-------------------------------+
   | ``gotpage_lo15``      | ``ldr``     | R_AARCH64_LD64_GOTPAGE_LO15   |
   +-----------------------+-------------+-------------------------------+
+  | ``dls_got_lo12``      | ``ldr``     | R_AARCH64_DLS_GOT_LO12        |
+  +-----------------------+-------------+-------------------------------+
+  | ``dls_lo12``          | ``add``     | R_AARCH64_DLS_ADD12           |
+  +-----------------------+-------------+-------------------------------+
+  | ``dls_lo12``          | ``ldr,str`` | R_AARCH64_DLS_LDST12          |
+  +-----------------------+-------------+-------------------------------+
 
 .. note::
 
@@ -590,6 +596,16 @@ syntax is of the form ``#:<operator>:<symbol name>``
 
    ``#:gotoff_lo15:src`` - This refers to the 15 bit offset from the
    start of the GOT.
+
+   ``#:dls_got_lo12:label`` refers to the lower 12 bits of the address
+   of the GOT slot linked to the ``adrp`` instruction at local marker
+   ``label`` for Dynamically Linked Storage (DLS) GOT relaxation (see
+   `AAELF64`_).
+
+   ``#:dls_lo12:label+offset`` refers to the 12-bit immediate offset
+   (scaled by the access size for ``ldr``/``str``) relative to the target
+   symbol of the GOT load at local marker ``label`` for DLS GOT
+   relaxation (see `AAELF64`_).
 
 .. table:: TLS operators
 
@@ -986,6 +1002,29 @@ All of GOT is within 4 GiB, GOT size is >= 32 KiB. Suitable for PIC.
 
     adrp x0, :got: var
     ldr x0, [x0, # :got_lo12: var]
+
+Relaxable GOT access for Dynamically Linked Storage (DLS), allowing the
+static linker to share DLS GOT anchors or fold non-DLS local references
+(see `AAELF64`_).
+
+.. code-block:: asm
+
+  .Lpage0:
+    adrp x0, :got: var
+  .Lload0:
+    ldr x0, [x0, #:dls_got_lo12:.Lpage0]
+    ldr w1, [x0, #:dls_lo12:.Lload0+4]
+    add x2, x0, #:dls_lo12:.Lload0+24
+
+When all of GOT is within 1 MiB (tiny code model), the single-instruction
+literal ``ldr`` serves directly as the GOT load marker:
+
+.. code-block:: asm
+
+  .Lload1:
+    ldr x0, :got: var
+    ldr w1, [x0, #:dls_lo12:.Lload1+4]
+    add x2, x0, #:dls_lo12:.Lload1+24
 
 Get the address of a weak reference
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
