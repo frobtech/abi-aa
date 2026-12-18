@@ -1244,15 +1244,46 @@ The ``R_AARCH64_AUTH_GOT_ADR_PREL_LO21`` relocation is used with the
 
 .. table:: Additional AUTH Dynamic relocations
 
-  +--------------------+------------------------------+------------------------------------+
-  | Relocation code    | Name                         | Operation                          |
-  +====================+==============================+====================================+
-  | 0x412 (1042)       | R\_AARCH64\_AUTH\_GLOB\_DAT  | SIGN((S + A), SCHEMA(\*P))         |
-  +--------------------+------------------------------+------------------------------------+
-  | 0x413 (1043)       | R\_AARCH64\_AUTH\_TLSDESC    | SIGN(TLSDESC(S + A), SCHEMA(\*P))  |
-  +--------------------+------------------------------+------------------------------------+
-  | 0x414 (1044)       | R\_AARCH64\_AUTH\_IRELATIVE  | SIGN(Indirect(S + A), SCHEMA(\*P)) |
-  +--------------------+------------------------------+------------------------------------+
+  +--------------------+---------------------------------+------------------------------------+
+  | Relocation code    | Name                            | Operation                          |
+  +====================+=================================+====================================+
+  | 0x412 (1042)       | R\_AARCH64\_AUTH\_GLOB\_DAT     | SIGN((S + A), SCHEMA(\*P))         |
+  +--------------------+---------------------------------+------------------------------------+
+  | 0x413 (1043)       | R\_AARCH64\_AUTH\_TLSDESC       | SIGN(TLSDESC(S + A), SCHEMA(\*P))  |
+  +--------------------+---------------------------------+------------------------------------+
+  | 0x414 (1044)       | R\_AARCH64\_AUTH\_IRELATIVE     | SIGN(Indirect(S + A), SCHEMA(\*P)) |
+  +--------------------+---------------------------------+------------------------------------+
+  | 0x415 (1045)       | R\_AARCH64\_AUTH\_DLS\_RELATIVE | SIGN(DLS\_BASE + A, SCHEMA(\*P))   |
+  +--------------------+---------------------------------+------------------------------------+
+
+``R_AARCH64_AUTH_DLS_RELATIVE`` (``0x415``, 1045) is the PAuth ABI equivalent
+of ``R_AARCH64_DLS_RELATIVE`` (AAELF64_), relocating an 8-byte aligned 64-bit
+data location to ``SIGN(DLS_BASE + A, SCHEMA(*P))``, where ``DLS_BASE`` is the
+run-time base address of the relocating object's Dynamically Linked Storage
+(``PT_DLS``) allocation (denoted ``dls_bias`` in SCO-ELF_) and ``A`` is a
+zero-based byte offset within the ``PT_DLS`` allocation (normally in
+``[0, p_memsz]``; dynamic linkers need not range-check it; computed as unsigned
+addition modulo 2\ :sup:`64` before signing). The symbol index encoded in
+``r_info`` must be ``STN_UNDEF`` (0), and the presence of
+``R_AARCH64_AUTH_DLS_RELATIVE`` in an object without a ``PT_DLS`` program
+header entry is an error.
+
+In ``RELA`` format ``A`` is ``r_addend``; in ``REL`` format ``A`` is the
+signed 32-bit addend encoded in bits ``[31:0]`` of the contents of the place
+``*P`` (as with ``R_AARCH64_AUTH_RELATIVE``). Because the dynamic linker
+copies ``[p_vaddr, p_vaddr + p_filesz)`` into
+``[DLS_BASE, DLS_BASE + p_filesz)`` before applying dynamic relocations and
+routes relocations whose target ``[r_offset, r_offset + 8)`` lies wholly within
+``[p_vaddr, p_vaddr + p_filesz)`` to ``DLS_BASE + (r_offset - p_vaddr)``, both
+``SCHEMA(*P)`` and address-diversified ``Place`` operate at the final run-time
+storage address (whether in ``PT_LOAD`` or in the run-time DLS allocation).
+``R_AARCH64_AUTH_DLS_RELATIVE`` is not packed into ``DT_DLS_RELR`` or
+``DT_AARCH64_AUTH_RELR``; it is always emitted as an unpacked dynamic
+relocation. Static linkers should order ``R_AARCH64_AUTH_DLS_RELATIVE`` ahead
+of relocations that may execute user code (such as ``R_AARCH64_IRELATIVE`` and
+``R_AARCH64_AUTH_IRELATIVE``), and dynamic linkers must apply
+``R_AARCH64_AUTH_DLS_RELATIVE`` before executing any IFUNC resolver (such as
+``R_AARCH64_IRELATIVE`` or ``R_AARCH64_AUTH_IRELATIVE``).
 
 Combination of PAuthABI with the Memtag ABI Extension
 -----------------------------------------------------
@@ -1266,7 +1297,7 @@ For ``R_AARCH64_AUTH_ABS64`` and ``R_AARCH64_AUTH_GLOB_DAT`` the
 extension is for the dynamic linker to materialize the tag for the
 pointer, then to sign it.
 
-For ``R_AARCH64_AUTH_RELATIVE``, both the (MEMTAGABI_) and the
+For ``R_AARCH64_AUTH_RELATIVE`` and ``R_AARCH64_AUTH_DLS_RELATIVE``, both the (MEMTAGABI_) and the
 PAuthABI require metadata to be stored in the place of the
 relocation. The (MEMTAGABI_) stores an optional addend correction, and
 the PAuthABI stores the signing schema with an addend field for use
@@ -1285,15 +1316,17 @@ Relocation Operation
 
 .. table:: Relocations with extended semantics with MemtagABI
 
-  +--------------+-----------------------------+---------------------------------+-------------------------------------------------------------------+
-  | ELF64 Code   | Name                        | PAuthABI Base Operation         | MemtagABI Extended Operation                                      |
-  +==============+=============================+=================================+===================================================================+
-  | 0x244 (580)  | R\_AARCH64\_AUTH\_ABS64     | SIGN((S + A), SCHEMA(\*P))      | SIGN((LDG(S) + A), SCHEMA(\*P))                                   |
-  +--------------+-----------------------------+---------------------------------+-------------------------------------------------------------------+
-  | 0x411 (1041) | R\_AARCH64\_AUTH\_RELATIVE  | SIGN(Delta + A, SCHEMA(\*P))    | SIGN((LDG(Delta + A + ADDEND(\*P)) - ADDEND(\*P), SCHEMA(\*P))    |
-  +--------------+-----------------------------+---------------------------------+-------------------------------------------------------------------+
-  | 0x412 (1042) | R\_AARCH64\_AUTH\_GLOB\_DAT | SIGN((S + A), SCHEMA(\*P))      | SIGN((LDG(S) + A), SCHEMA(\*P))                                   |
-  +--------------+-----------------------------+---------------------------------+-------------------------------------------------------------------+
+  +--------------+---------------------------------+----------------------------------+-----------------------------------------------------------------------+
+  | ELF64 Code   | Name                            | PAuthABI Base Operation          | MemtagABI Extended Operation                                          |
+  +==============+=================================+==================================+=======================================================================+
+  | 0x244 (580)  | R\_AARCH64\_AUTH\_ABS64         | SIGN((S + A), SCHEMA(\*P))       | SIGN((LDG(S) + A), SCHEMA(\*P))                                       |
+  +--------------+---------------------------------+----------------------------------+-----------------------------------------------------------------------+
+  | 0x411 (1041) | R\_AARCH64\_AUTH\_RELATIVE      | SIGN(Delta + A, SCHEMA(\*P))     | SIGN((LDG(Delta + A + ADDEND(\*P)) - ADDEND(\*P), SCHEMA(\*P))        |
+  +--------------+---------------------------------+----------------------------------+-----------------------------------------------------------------------+
+  | 0x412 (1042) | R\_AARCH64\_AUTH\_GLOB\_DAT     | SIGN((S + A), SCHEMA(\*P))       | SIGN((LDG(S) + A), SCHEMA(\*P))                                       |
+  +--------------+---------------------------------+----------------------------------+-----------------------------------------------------------------------+
+  | 0x415 (1045) | R\_AARCH64\_AUTH\_DLS\_RELATIVE | SIGN(DLS\_BASE + A, SCHEMA(\*P)) | SIGN(LDG(DLS\_BASE + A + ADDEND(\*P)) - ADDEND(\*P), SCHEMA(\*P))     |
+  +--------------+---------------------------------+----------------------------------+-----------------------------------------------------------------------+
 
 Compatibility between relocatable object files
 ----------------------------------------------

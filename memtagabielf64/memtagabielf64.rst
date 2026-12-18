@@ -644,15 +644,17 @@ The relocations reference the following mnemonics:
 
 .. table:: Relocations with extended semantics
 
-  +------------+--------------------+----------------+-------------------------------+
-  | ELF64 Code | Name               | Base Operation | MemtagABI Extended Operation  |
-  +============+====================+================+===============================+
-  | 257        | R_AARCH64_ABS64    | S + A          | LDG(S) + A                    |
-  +------------+--------------------+----------------+-------------------------------+
-  | 1025       | R_AARCH64_GLOB_DAT | S + A          | LDG(S) + A                    |
-  +------------+--------------------+----------------+-------------------------------+
-  | 1027       | R_AARCH64_RELATIVE | Delta + A      | LDG(Delta + A + \*P) - \*P    |
-  +------------+--------------------+----------------+-------------------------------+
+  +------------+------------------------+----------------+-------------------------------+
+  | ELF64 Code | Name                   | Base Operation | MemtagABI Extended Operation  |
+  +============+========================+================+===============================+
+  | 257        | R_AARCH64_ABS64        | S + A          | LDG(S) + A                    |
+  +------------+------------------------+----------------+-------------------------------+
+  | 1025       | R_AARCH64_GLOB_DAT     | S + A          | LDG(S) + A                    |
+  +------------+------------------------+----------------+-------------------------------+
+  | 1027       | R_AARCH64_RELATIVE     | Delta + A      | LDG(Delta + A + \*P) - \*P    |
+  +------------+------------------------+----------------+-------------------------------+
+  | 1033       | R_AARCH64_DLS_RELATIVE | DLS_BASE + A   | LDG(DLS_BASE + A + \*P) - \*P |
+  +------------+------------------------+----------------+-------------------------------+
 
 ``R_AARCH64_ABS64`` and ``R_AARCH64_GLOB_DAT`` are thus extended to materialize
 the allocation tag of the symbol ``S`` for relocation purposes.
@@ -714,6 +716,20 @@ note the following points:
    offset (that is, the tag derivation can be done entirely by the
    ``LDG`` operation on the virtual addresses encoded by the
    RELR_-style relocation section).
+
+``R_AARCH64_DLS_RELATIVE`` follows the same tag-derivation offset extension
+with ``DLS_BASE + A`` in place of ``Delta + A``: ``DT_DLS_RELR`` may be used
+when the tag-derivation offset is zero, while a non-zero tag-derivation offset
+requires an unpacked ``RELA`` ``R_AARCH64_DLS_RELATIVE`` relocation with the
+offset encoded in the target field ``*P``.
+
+.. note::
+
+   Dynamic global tagging via ``SHT_AARCH64_MEMTAG_GLOBALS_DYNAMIC``
+   descriptors is not yet specified for ``SHN_DLS`` / ``PT_DLS`` symbols;
+   implementations that do not yet define a ``PT_DLS`` descriptor encoding
+   should keep per-global tagged variables out of ``SHF_DLS`` (loader-side
+   per-module MTE tagging of ``PT_DLS`` allocations requires no descriptors).
 
 An alternative considered was to use an ``ABS64`` or ``GLOB_DAT`` relocation
 instead, to avoid having to materialize the tag-derivation offset. Using these

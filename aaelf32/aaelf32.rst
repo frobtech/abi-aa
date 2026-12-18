@@ -1752,6 +1752,10 @@ The following nomenclature is used for the operation:
 
 * GOT(S) is the address of the GOT entry for the symbol S.
 
+* DLS_BASE is the run-time base address of the relocating object's Dynamically
+  Linked Storage (PT_DLS) allocation (denoted dls_bias in the generic ELF ABI
+  [SCO-ELF_]).
+
 .. _Relocation codes table:
 
 .. class:: aaelf32-relocs-widecode
@@ -2016,8 +2020,11 @@ The following nomenclature is used for the operation:
   | 160     | :code:`R_ARM_IRELATIVE`          | Dynamic    | Reserved for future functionality                      |
   +---------+----------------------------------+------------+--------------------------------------------------------+
   | 161-176 | :code:`R_ARM_PRIVATE_<n>`        | Private (n = 16, 17, ... 31)                                        |
-  +---------+----------------------------------+------------+--------------------------------------------------------+
-  | 177-255 |                                  | Dynamic    | Reserved for future allocation                         |
+  +---------+----------------------------------+------------+---------------+----------------------------------------+
+  | 177     | :code:`R_ARM_DLS_RELATIVE`       | Dynamic    | Data          | :code:`DLS_BASE + A` [Note: see        |
+  |         |                                  |            |               | `Dynamic relocations`_]                |
+  +---------+----------------------------------+------------+---------------+----------------------------------------+
+  | 178-255 |                                  | Dynamic    | Reserved for future allocation                         |
   +---------+----------------------------------+------------+---------------+----------------------------------------+
 
 Static Data relocations
@@ -2672,6 +2679,8 @@ limited number of run-time relocation types are listed in the following table.
   |      |                            | (S = 0) B(S) resolves to the difference between the address at which the segment being relocated was     |
   |      |                            | loaded and the address at which it was linked.                                                           |
   +------+----------------------------+----------------------------------------------------------------------------------------------------------+
+  | 177  | :code:`R_ARM_DLS_RELATIVE` | Relocates a word-aligned 32-bit data location to :code:`DLS_BASE + A`; see `DLS_RELATIVE relocation`_    |
+  +------+----------------------------+----------------------------------------------------------------------------------------------------------+
 
 With the exception of R_ARM_COPY all dynamic relocations require that the place
 being relocated is a word-aligned 32-bit object.
@@ -2707,6 +2716,40 @@ made.
    regions of the image.  In practice, however, this is difficult to achieve
    without source-code annotation; a better approach is to avoid defining
    static global data in shared libraries.
+
+.. _DLS_RELATIVE relocation:
+
+**Note: DLS_RELATIVE relocation**
+
+:code:`R_ARM_DLS_RELATIVE` relocates a word-aligned 32-bit data location to
+:code:`DLS_BASE + A` (computed as unsigned addition modulo 2\ :sup:`32`), where
+:code:`DLS_BASE` is the run-time base address of the relocating object's
+Dynamically Linked Storage (:code:`PT_DLS`) allocation (denoted
+:code:`dls_bias` in the generic ELF ABI [SCO-ELF_]) and :code:`A` is a
+zero-based byte offset within the :code:`PT_DLS` allocation (normally in
+:code:`[0, p_memsz]`; dynamic linkers need not range-check it).
+
+The symbol index encoded in :code:`r_info` must be :code:`STN_UNDEF` (0), and
+the presence of :code:`R_ARM_DLS_RELATIVE` in an object without a
+:code:`PT_DLS` program header entry is an error. In REL format :code:`A` is the
+32-bit value stored at the target place (read after :code:`PT_DLS` copy
+initialization when targeting the run-time DLS allocation); in RELA format
+:code:`A` is :code:`r_addend`.
+
+Target routing and value computation are orthogonal as specified by the generic
+ELF ABI [SCO-ELF_]: when the target storage unit
+:code:`[r_offset, r_offset + 4)` lies wholly within
+:code:`[p_vaddr, p_vaddr + p_filesz)` of :code:`PT_DLS`, the relocation
+operates on :code:`DLS_BASE + (r_offset - p_vaddr)` in the run-time DLS
+allocation; otherwise it operates on the :code:`PT_LOAD` image. In either case
+:code:`R_ARM_DLS_RELATIVE` computes :code:`DLS_BASE + A`, whereas
+:code:`R_ARM_RELATIVE` continues to compute :code:`B(S) + A`. Compact
+:code:`SHT_RELR` encoding of :code:`R_ARM_DLS_RELATIVE` uses
+:code:`DT_DLS_RELR` and :code:`DT_DLS_RELRSZ`. Static linkers should order
+unpacked :code:`R_ARM_DLS_RELATIVE` relocations ahead of
+:code:`R_ARM_IRELATIVE`, and dynamic linkers must apply all DLS relocations
+(both :code:`DT_DLS_RELR` and unpacked :code:`R_ARM_DLS_RELATIVE`) before
+executing any :code:`R_ARM_IRELATIVE` resolver.
 
 Deprecated relocations
 ~~~~~~~~~~~~~~~~~~~~~~

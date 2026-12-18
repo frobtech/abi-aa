@@ -1022,6 +1022,8 @@ The following nomenclature is used in the descriptions of relocation operations:
 
 - ``Delta`` resolves to the difference between the static link address of ``P`` and the execution address of ``P``.
 
+- ``DLS_BASE`` resolves to the run-time base address of the relocating object's Dynamically Linked Storage (``PT_DLS``) allocation (denoted ``dls_bias`` in the generic ELF ABI [SCO-ELF_]).
+
 - ``Indirect(expr)`` represents the result of calling ``expr`` as a function. The result is the return value from the function that is returned in ``r0``. The arguments passed to the function are defined by the platform ABI.
 
 - ``[msb:lsb]`` is a bit-mask operation representing the selection of bits in a value. The bits selected range from lsb up to msb inclusive. For example, ‘bits [3:0]’ represents the bits under the mask 0x0000000F. When range checking is applied to a value, it is applied before the masking operation is performed.
@@ -1411,6 +1413,7 @@ Linkers may optionally optimize instructions affected by relocation. Relocation 
     - ``symbol`` is not a preemptible definition.
     - ``symbol`` is not of type ``STT_GNU_IFUNC``.
     - ``symbol`` does not have a ``st_shndx`` of ``SHN_ABS``.
+    - ``symbol`` is not defined in a Dynamically Linked Storage (``SHF_DLS``) section when linking with ``PT_DLS``.
 
     The Large GOT indirection optimization is valid for ``symbol`` if all
     ``R_AARCH64_ADR_GOT_PAGE`` and ``R_AARCH64_LD64_GOT_LO12_NC`` relocations are
@@ -1883,43 +1886,47 @@ The dynamic relocations for those execution environments that support only a lim
 
 .. table:: Dynamic relocations
 
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | ELF64 Code | Name                        | Operation                          | Comment                                   |
-  +============+=============================+====================================+===========================================+
-  | 257        | R\_AARCH64\_ABS64           | S + A                              | (see `ABS relocations`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 580        | R\_AARCH64\_AUTH\_ABS64     | SIGN(S + A, SCHEMA(\*P))           | (see `AUTH relocations`_)                 |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1024       | R\_AARCH64\_COPY            |                                    | (see `COPY relocation`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1025       | R\_AARCH64\_GLOB\_DAT       | S + A                              | (see `GLOB_DAT relocation`_)              |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1026       | R\_AARCH64\_JUMP\_SLOT      | S + A                              | (see `JUMP_SLOT relocation`_)             |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1027       | R\_AARCH64\_RELATIVE        | Delta + A                          | (see `RELATIVE relocation`_)              |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1028       | R\_AARCH64\_TLS\_IMPDEF1    |                                    | (see `TLS relocations`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1029       | R\_AARCH64\_TLS\_IMPDEF2    |                                    | (see `TLS relocations`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  |            | R\_AARCH64\_TLS\_DTPREL     | DTPREL(S+A)                        | (see `TLS relocations`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  |            | R\_AARCH64\_TLS\_DTPMOD     | LDM(S)                             | (see `TLS relocations`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1030       | R\_AARCH64\_TLS\_TPREL      | TPREL(S+A)                         | (see `TLS relocations`_)                  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1031       | R\_AARCH64\_TLSDESC         | TLSDESC(S+A)                       | Identifies a TLS descriptor to be filled  |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1032       | R\_AARCH64\_IRELATIVE       | Indirect(Delta + A)                | (see `IRELATIVE relocation`_)             |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1041       | R\_AARCH64\_AUTH\_RELATIVE  | SIGN(Delta + A, SCHEMA(\*P))       | (see `AUTH relocations`_)                 |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1042       | R\_AARCH64\_AUTH\_GLOB\_DAT | SIGN((S + A), SCHEMA(\*P))         | (see `AUTH relocations`_)                 |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1043       | R\_AARCH64\_AUTH\_TLSDESC   | SIGN(TLSDESC(S + A), SCHEMA(\*P))  | (see `AUTH relocations`_)                 |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
-  | 1044       | R\_AARCH64\_AUTH\_IRELATIVE | SIGN(Indirect(S + A), SCHEMA(\*P)) | (see `AUTH relocations`_)                 |
-  +------------+-----------------------------+------------------------------------+-------------------------------------------+
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | ELF64 Code | Name                            | Operation                          | Comment                                   |
+  +============+=================================+====================================+===========================================+
+  | 257        | R\_AARCH64\_ABS64               | S + A                              | (see `ABS relocations`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 580        | R\_AARCH64\_AUTH\_ABS64         | SIGN(S + A, SCHEMA(\*P))           | (see `AUTH relocations`_)                 |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1024       | R\_AARCH64\_COPY                |                                    | (see `COPY relocation`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1025       | R\_AARCH64\_GLOB\_DAT           | S + A                              | (see `GLOB_DAT relocation`_)              |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1026       | R\_AARCH64\_JUMP\_SLOT          | S + A                              | (see `JUMP_SLOT relocation`_)             |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1027       | R\_AARCH64\_RELATIVE            | Delta + A                          | (see `RELATIVE relocation`_)              |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1028       | R\_AARCH64\_TLS\_IMPDEF1        |                                    | (see `TLS relocations`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1029       | R\_AARCH64\_TLS\_IMPDEF2        |                                    | (see `TLS relocations`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  |            | R\_AARCH64\_TLS\_DTPREL         | DTPREL(S+A)                        | (see `TLS relocations`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  |            | R\_AARCH64\_TLS\_DTPMOD         | LDM(S)                             | (see `TLS relocations`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1030       | R\_AARCH64\_TLS\_TPREL          | TPREL(S+A)                         | (see `TLS relocations`_)                  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1031       | R\_AARCH64\_TLSDESC             | TLSDESC(S+A)                       | Identifies a TLS descriptor to be filled  |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1032       | R\_AARCH64\_IRELATIVE           | Indirect(Delta + A)                | (see `IRELATIVE relocation`_)             |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1033       | R\_AARCH64\_DLS\_RELATIVE       | DLS\_BASE + A                      | (see `DLS_RELATIVE relocation`_)          |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1041       | R\_AARCH64\_AUTH\_RELATIVE      | SIGN(Delta + A, SCHEMA(\*P))       | (see `AUTH relocations`_)                 |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1042       | R\_AARCH64\_AUTH\_GLOB\_DAT     | SIGN((S + A), SCHEMA(\*P))         | (see `AUTH relocations`_)                 |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1043       | R\_AARCH64\_AUTH\_TLSDESC       | SIGN(TLSDESC(S + A), SCHEMA(\*P))  | (see `AUTH relocations`_)                 |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1044       | R\_AARCH64\_AUTH\_IRELATIVE     | SIGN(Indirect(S + A), SCHEMA(\*P)) | (see `AUTH relocations`_)                 |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
+  | 1045       | R\_AARCH64\_AUTH\_DLS\_RELATIVE | SIGN(DLS\_BASE + A, SCHEMA(\*P))   | (see `AUTH relocations`_)                 |
+  +------------+---------------------------------+------------------------------------+-------------------------------------------+
 
 With the exception of ``R_AARCH64_COPY`` all dynamic relocations require that the place being relocated is an 8-byte aligned 64-bit data location.
 
@@ -1971,6 +1978,16 @@ The need for copy relocations can be avoided if a compiler generates all code re
 
 ``R_AARCH64_IRELATIVE`` represents a dynamic selection of the place’s resolved value. The means by which this relocation is generated is platform specific, as are the conditions that must hold when resolving takes place.
 
+.. _DLS_RELATIVE relocation:
+
+**Note: DLS_RELATIVE relocation**
+
+``R_AARCH64_DLS_RELATIVE`` relocates an 8-byte aligned 64-bit data location to ``DLS_BASE + A`` (computed as unsigned addition modulo 2\ :sup:`64`), where ``DLS_BASE`` is the run-time base address of the relocating object's Dynamically Linked Storage (``PT_DLS``) allocation (denoted ``dls_bias`` in the generic ELF ABI [SCO-ELF_]) and ``A`` is a zero-based byte offset within the ``PT_DLS`` allocation (normally in ``[0, p_memsz]``; dynamic linkers need not range-check it).
+
+The symbol index encoded in ``r_info`` must be ``STN_UNDEF`` (0), and the presence of ``R_AARCH64_DLS_RELATIVE`` in an object without a ``PT_DLS`` program header entry is an error. In ``RELA`` format ``A`` is ``r_addend``; in ``REL`` format ``A`` is the 64-bit value stored at the target place (read after ``PT_DLS`` copy initialization when targeting the run-time DLS allocation).
+
+Target routing and value computation are orthogonal as specified by the generic ELF ABI [SCO-ELF_]: when the target storage unit ``[r_offset, r_offset + 8)`` lies wholly within ``[p_vaddr, p_vaddr + p_filesz)`` of ``PT_DLS``, the relocation operates on ``DLS_BASE + (r_offset - p_vaddr)`` in the run-time DLS allocation; otherwise it operates on the ``PT_LOAD`` image. In either case ``R_AARCH64_DLS_RELATIVE`` computes ``DLS_BASE + A``, whereas ``R_AARCH64_RELATIVE`` continues to compute ``Delta + A``. Compact ``SHT_RELR`` encoding of ``R_AARCH64_DLS_RELATIVE`` uses ``DT_DLS_RELR`` and ``DT_DLS_RELRSZ``. Static linkers should order unpacked ``R_AARCH64_DLS_RELATIVE`` relocations ahead of relocations that may execute user code (such as ``R_AARCH64_IRELATIVE`` and ``R_AARCH64_AUTH_IRELATIVE``), and dynamic linkers must apply all DLS relocations (``DT_DLS_RELR``, ``R_AARCH64_DLS_RELATIVE``, and ``R_AARCH64_AUTH_DLS_RELATIVE``) before invoking any IFUNC resolver (``R_AARCH64_IRELATIVE`` or ``R_AARCH64_AUTH_IRELATIVE``).
+
 .. _TLS relocations:
 
 **Note: TLS relocations**
@@ -1983,7 +2000,7 @@ It is implementation defined whether ``R_AARCH64_TLS_IMPDEF1`` implements ``R_AA
 
 **Note: AUTH relocations**
 
-``R\_AARCH64\_AUTH\_ABS64``, ``R\_AARCH64\_AUTH\_RELATIVE``, ``R\_AARCH64\_AUTH\_GLOB\_DAT``, ``R\_AARCH64\_AUTH\_TLSDESC`` and ``R\_AARCH64\_AUTH\_IRELATIVE`` are part of the PAuth ABI Extension. For details on the relocations and operations see `PAUTHABIELF64`_. Note that ``R\_AARCH64\_AUTH\_ABS64`` is both a static and a dynamic relocation.
+``R\_AARCH64\_AUTH\_ABS64``, ``R\_AARCH64\_AUTH\_RELATIVE``, ``R\_AARCH64\_AUTH\_GLOB\_DAT``, ``R\_AARCH64\_AUTH\_TLSDESC``, ``R\_AARCH64\_AUTH\_IRELATIVE`` and ``R\_AARCH64\_AUTH\_DLS\_RELATIVE`` are part of the PAuth ABI Extension. For details on the relocations and operations see `PAUTHABIELF64`_. Note that ``R\_AARCH64\_AUTH\_ABS64`` is both a static and a dynamic relocation.
 
 Private and platform-specific relocations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
